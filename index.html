@@ -5,7 +5,7 @@ header,.row,h2,.flex{display:flex;align-items:center;justify-content:space-betwe
 header{font-weight:700;font-size:21px;justify-content:flex-start}svg,.up{color:#51e5ba}small,p,summary{font-size:13px;color:#a6bbcf}header small{margin-left:auto;letter-spacing:1px}section{margin:14px 0;background:#101e2eef;border-radius:18px;padding:16px;border:1px solid #24374b}
 button,select,label{font:inherit;border:0;background:#22364c;border-radius:11px;min-height:44px;color:white;padding:8px;flex:1;text-align:center;white-space:nowrap;cursor:pointer}button{font-weight:750;background:#58e3c5;color:#042421}button:disabled{opacity:.6}input{accent-color:#51e5ba}p{margin:6px 0}h2{font-size:16px;margin:0 0 9px}progress{width:100%;height:7px;accent-color:#51e5ba}.row,article{border-top:1px solid #233346;padding:12px 0;overflow-wrap:anywhere}.row{display:grid;grid-template-columns:1.3fr 1fr 1.2fr;text-align:right;font-size:14px}a{color:#edf6ff;text-decoration:none;font-weight:650;text-align:left}a:after{content:' ↗';color:#7694af;font-size:11px}.down,#err,#issue{color:#ff8797}article b{float:right;font-size:13px}#clock{font-weight:bold;color:#8bdcff}summary{cursor:pointer}.hit{background:#153743;padding:12px;border-radius:10px}#detail{white-space:pre-line;max-height:150px;overflow:auto}
 </style>
-<header><svg width="34" height="34" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="18" r="16"/><circle cx="18" cy="18" r="9"/><path d="M18 18L31 5"/><circle cx="11" cy="24" r="2" fill="currentColor"/></svg>Crypto Radar<small>V4 MOBILE</small></header>
+<header><svg width="34" height="34" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="18" r="16"/><circle cx="18" cy="18" r="9"/><path d="M18 18L31 5"/><circle cx="11" cy="24" r="2" fill="currentColor"/></svg>Crypto Radar<small>V4.1 MOBILE</small></header>
 <p>幣安 USDT 永續合約 · 最近 60 分鐘</p>
 <section><h2>全市場掃描 <span id="clock"></span></h2>
 <div class=flex><label><input type=checkbox id=auto checked> 自動</label><select id=period aria-label="掃描間隔"><option value=5>5 分鐘</option><option value=10 selected>10 分鐘</option></select><select id=gate aria-label="漲跌門檻"><option value=5>±5%</option><option value=10>±10%</option></select></div>
@@ -14,13 +14,37 @@ button,select,label{font:inherit;border:0;background:#22364c;border-radius:11px;
 <p id=stamp></p>
 <section><h2 class=up id=u></h2><div id=up></div></section>
 <section><h2 class=down id=d></h2><div id=down></div></section>
-<section><h2>5m 進場觀察 <small id=checked></small></h2><p>整理 → 突破 → 回測 → 再確認</p><p id=issue></p><div id=list></div></section>
-<details><summary>執行方式與限制</summary><p>開啟時掃描一次。自動開關只控制全市場排程，從每輪結束後倒數。觀察清單每 15 秒檢查已收盤 K 線。切換門檻後下輪生效。點幣名開啟 TradingView。</p><p>請保持網頁在前景。鎖屏或切換分頁可能中斷，重新載入會清空觀察。離開期間不建立新觀察，不補發超過 90 秒的確認。僅顯示訊號，無下單或推播功能。</p></details>
+<section><h2>5m 進場觀察 <small id=checked></small></h2><p>整理 → 突破 → 回測 → 再確認</p><p id=memory class=up></p><p id=replay></p><p id=issue></p><div id=list></div></section>
+<details><summary>執行方式與限制</summary><p>開啟時掃描一次。自動開關只控制全市場排程，從每輪結束後倒數。觀察清單每 15 秒檢查已收盤 K 線。切換門檻後下輪生效。點幣名開啟 TradingView。</p><p>請保持網頁在前景。鎖屏或切換分頁可能中斷，同一裝置與瀏覽器可接續已保存的觀察，最多 120 分鐘。請只開一個分頁，清除網站資料會刪除紀錄。離開期間不建立新觀察，不補發超過 90 秒的確認。僅顯示訊號，無下單或推播功能。</p></details>
 <script>
 'use strict';
 const $=id=>document.getElementById(id), put=(id,v)=>$(id).textContent=v,
 F=300000,L=24*F, states=new Map,pending=new Map,queue=[],fmt=n=>Number(n.toPrecision(8)),time=t=>new Date(t).toLocaleTimeString('zh-TW',{hour12:false});
 let busy=false,watching=false,next=0,cool=0;
+
+const storageKey='crypto-radar:watch:4.1';
+let restoring=false;
+function save(){
+ try{
+ localStorage.setItem(storageKey,JSON.stringify({states:[...states],pending:[...pending],queue}));
+ 
+ put('memory','已存於此瀏覽器 · '+time(Date.now()));
+ }catch{put('memory','無法儲存，關閉後可能遺失觀察')}
+}
+function restore(){
+ try{
+ const raw=localStorage.getItem(storageKey);
+ if(!raw)return;
+ const data=JSON.parse(raw);
+ for(const [s,w] of data.states){
+ if(typeof s!=='string'||!Number.isFinite(w.start)||!Number.isFinite(w.last)||!['WAIT_PULLBACK','FORMING','WAIT_BREAKOUT','WAIT_RETEST','WAIT_CONFIRM','INVALID','TRIGGER'].includes(w.stage))throw Error();
+ states.set(s,w)}
+ for(const [s,p] of data.pending){if(!Number.isFinite(p.start))throw Error();pending.set(s,p)}
+ queue.push(...data.queue.filter(x=>Number.isFinite(x.added)));
+ restoring=!!(states.size+pending.size+queue.length);
+ if(restoring)put('replay','正在核對上次觀察與幣安收盤時間…')
+ }catch{states.clear();pending.clear();queue.length=0;put('replay','無法讀取舊紀錄，重新開始觀察')}
+}
 function calc(s,r,t,g){
  if(r.length!==61||+r[60][6]!==t||r.some((x,i)=>i&&x[0]-r[i-1][0]!==60000))throw Error('1m 資料不完整');
  const prices=[r[0][4],r[60][4]].map(String);
@@ -87,8 +111,8 @@ function link(el,s){
 function render(){
  put('list','');
  for(const [s,w] of [...states].sort((a,b)=>+(b[1].stage==='TRIGGER')-+(a[1].stage==='TRIGGER'))){
- const el=add($('list'),'article','',w.stage==='TRIGGER'?'hit':'');
- add(el,'b',w.side,w.side==='LONG'?'up':'down');link(el,s);add(el,'p',w.stage+' · '+w.why)}
+ const el=add($('list'),'article','',w.stage==='TRIGGER'&&!w.archived?'hit':'');
+ add(el,'b',w.side,w.side==='LONG'?'up':'down');link(el,s);add(el,'p',(w.archived?'歷史訊號':w.stage)+' · '+w.why)}
  for(const s of pending.keys())add($('list'),'p',s+' · 等待 5m 資料');
  if(!states.size&&!pending.size)put('list','尚無觀察標的')
 }
@@ -97,8 +121,9 @@ async function monitor(){
  watching=true;
  try{
  const now=await server(),t=Math.floor((now-2000)/F)*F-1;
- let issues=[];
- for(const {s,c} of queue.splice(0)){
+ let issues=[],processed=0,expired=0;
+ for(const {s,c,added} of queue.splice(0)){
+ if(Date.now()-added>L)continue;
  const side=c>0?'LONG':'SHORT',w=states.get(s);
  if(w&&w.side!==side)Object.assign(w,{stage:'INVALID',why:'全市場方向反轉'});
  if((!w||now-w.start>L)&&!pending.has(s))pending.set(s,{side,start:now})}
@@ -110,7 +135,8 @@ async function monitor(){
  states.set(s,{side:p.side,start:now,last:t,origin,prev:a.at(-1).c,stage:'WAIT_PULLBACK',why:'等待第一次整理'});pending.delete(s)
  }catch(e){issues.push(s+' '+e.message)}}
  for(const [s,w] of states){
- if(now-w.start>L+600000){states.delete(s);continue}
+ if(now-w.start>L+600000){states.delete(s);expired++;continue}
+ if(w.stage==='TRIGGER'&&now-w.last>90000&&!w.archived){w.why='已過時 · '+w.why;w.archived=true}
  if(['TRIGGER','INVALID'].includes(w.stage))continue;
  if(now-w.start>L){Object.assign(w,{stage:'INVALID',why:'觀察超過120分鐘'});continue}
  if(w.last>=t)continue;
@@ -118,9 +144,15 @@ async function monitor(){
  for(let i=0;i<a.length;i++){
  if(a[i].t<=w.last)continue;
  if(i<21){Object.assign(w,{stage:'INVALID',why:'離線過久，資料不足'});break}
- advance(w,a.slice(0,i+1),i===a.length-1?await server():now)}
+ const observed=i===a.length-1?await server():now;
+ advance(w,a.slice(0,i+1),observed);
+ processed++;
+ if(['INVALID','TRIGGER'].includes(w.stage))break}
  }catch(e){issues.push(s+' '+e.message)}}
- put('checked','檢查 '+time(now));put('issue',issues.join('、'));render()
+ if(restoring||processed||expired){
+ put('replay',(restoring?'接續檢查':'更新')+' · 處理 '+processed+' 根 5m K 線 · 移除 '+expired+' 筆過期紀錄'+(issues.length?' · 部分資料待重試':''));
+ restoring=false}
+ save();put('checked','檢查 '+time(now));put('issue',issues.join('、'));render()
  }catch(e){put('issue',e.message)}finally{watching=false}
 }
 function show(found,g){
@@ -153,7 +185,7 @@ async function scan(){
  if(stopped||done===errors.length)throw Error('掃描未完成，請回到前景後重試。'+(errors[0]||''));
  show(found,g);put('stamp','收盤 '+new Date(t+1).toLocaleString('zh-TW',{hour12:false})+' · 本機時間');
  put('status','成功 '+(done-errors.length)+' / '+all.length+' · 符合 '+found.length+' · 失敗 '+errors.length);
- queue.push(...found);monitor()
+ queue.push(...found.map(x=>({...x,added:Date.now()})));save();monitor()
  }catch(e){put('status','本輪未更新');put('err',e.message)}
  finally{busy=false;reset();$('run').disabled=$('gate').disabled=false;put('run','立即掃描');tick()}
 }
@@ -168,7 +200,8 @@ for(const key of ['auto','gate','period']){
  try{const val=JSON.parse(localStorage.getItem('cr4'+key));if(val!==null)el[prop]=val}catch{}
  el.onchange=()=>{try{localStorage.setItem('cr4'+key,JSON.stringify(el[prop]))}catch{}if(key!=='gate')reset();tick()}
 }
-$('run').onclick=scan;show([],Number($('gate').value));put('up','等待掃描');put('down','等待掃描');render();
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){monitor();tick()}});
-setInterval(tick,1000);setInterval(monitor,15000);scan()
+$('run').onclick=scan;show([],Number($('gate').value));put('up','等待掃描');put('down','等待掃描');restore();if(!restoring)render();
+document.addEventListener('visibilitychange',()=>{if(document.hidden){save()}else{restoring=states.size>0;monitor();tick()}});
+window.addEventListener('pagehide',save);
+setInterval(tick,1000);setInterval(monitor,15000);monitor();scan()
 </script></html>
